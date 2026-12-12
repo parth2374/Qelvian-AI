@@ -13,7 +13,7 @@ __pycache__/
 .ruff_cache/
 
 # Runtime data
-workspace/
+/workspace/
 *.db
 *.sqlite
 *.sqlite3
