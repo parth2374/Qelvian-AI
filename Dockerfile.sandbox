@@ -1,0 +1,109 @@
+FROM eclipse-temurin:21-jdk AS jdk
+FROM maven:3.9-eclipse-temurin-21 AS maven
+FROM gradle:8-jdk21 AS gradle
+FROM golang:1.23-bookworm AS golang
+FROM rust:1-slim-bookworm AS rust
+FROM composer:2 AS composer
+
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Toolchain locations
+ENV JAVA_HOME=/opt/java/openjdk
+ENV MAVEN_HOME=/usr/share/maven
+ENV GRADLE_HOME=/opt/gradle
+ENV GOROOT=/usr/local/go
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+
+# Caches live outside /tmp because /tmp is a fresh tmpfs in every container
+ENV MAVEN_OPTS=-Dmaven.repo.local=/opt/caches/m2
+ENV GRADLE_USER_HOME=/opt/caches/gradle
+ENV GOPATH=/opt/caches/go
+ENV GOCACHE=/opt/caches/go-build
+ENV npm_config_cache=/opt/caches/npm
+ENV PIP_CACHE_DIR=/opt/caches/pip
+ENV COREPACK_HOME=/opt/caches/corepack
+ENV COMPOSER_HOME=/opt/caches/composer
+ENV GEM_HOME=/opt/caches/gems
+
+ENV PATH=/opt/java/openjdk/bin:/usr/share/maven/bin:/opt/gradle/bin:/usr/local/go/bin:/opt/caches/go/bin:/usr/local/cargo/bin:/opt/caches/gems/bin:$PATH
+
+WORKDIR /opt/ase
+
+# System packages, C/C++, Ruby and PHP
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        git \
+        curl \
+        ca-certificates \
+        bash \
+        build-essential \
+        pkg-config \
+        libssl-dev \
+        unzip \
+        zip \
+        procps \
+        lsof \
+        sqlite3 \
+        ruby-full \
+        php-cli \
+        php-mbstring \
+        php-xml \
+        php-curl \
+        php-zip \
+        php-sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22 with yarn and pnpm through corepack
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs \
+    && npm install -g npm@latest \
+    && corepack enable \
+    && rm -rf /var/lib/apt/lists/*
+
+# Java 21, Maven, Gradle, Go, Rust and Composer from their official images
+COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
+COPY --from=maven /usr/share/maven /usr/share/maven
+COPY --from=gradle /opt/gradle /opt/gradle
+COPY --from=golang /usr/local/go /usr/local/go
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=composer /usr/bin/composer /usr/bin/composer
+
+RUN mkdir -p /opt/caches/m2 /opt/caches/gradle /opt/caches/go /opt/caches/go-build /opt/caches/npm /opt/caches/pip /opt/caches/corepack /opt/caches/composer /opt/caches/gems
+
+# Fails the build early if any toolchain is broken
+RUN java -version \
+    && mvn -v \
+    && gradle --version \
+    && go version \
+    && cargo --version \
+    && node -v \
+    && python --version \
+    && ruby -v \
+    && php -v \
+    && composer --version \
+    && gcc --version
+
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir \
+    --default-timeout=300 \
+    --retries=10 \
+    -r requirements.txt
+
+COPY app ./app
+
+RUN mkdir -p /workspace
+RUN mkdir -p /tmp/ase-home
+
+ENV HOME=/tmp/ase-home
+ENV PYTHONPATH=/opt/ase
+
+WORKDIR /workspace
+
+CMD ["sleep", "infinity"]
