@@ -1,0 +1,30 @@
+name: Render watchdog
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: render-watchdog
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check health, redeploy only if it stays down
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          # Try for about 4 minutes so a sleeping service can wake up
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 5 https://qelvian-ai.onrender.com/health | grep -q healthy; then
+              echo "Backend is healthy"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Backend is still down, triggering a deploy"
+          curl -fsS -X POST "$HOOK" > /dev/null
+          exit 1
