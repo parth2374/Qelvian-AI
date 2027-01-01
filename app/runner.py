@@ -1,4 +1,4 @@
-# from app.config import GEMINI_MODELS
+# from app.config import GEMINI_MODELS, SANDBOX_ENABLED
 # from app.core.repository import RepositoryManager
 # import os
 # import uuid
@@ -661,52 +661,59 @@
 #         if repository.get_current_branch() in {"main", "master"}:
 #             repository.create_branch(f"ase/{workspace_id}-{uuid.uuid4().hex[:8]}")
 
-#         final_result = run_stage_with_fallback(
-#             stage_name="final_verification",
-#             event_emitter=event_emitter,
-#             workspace_id=workspace_id,
-#             workspace_dir=workspace_dir,
-#             build_stage=lambda model: build_test_stage(
-#                 workspace=workspace_dir,
-#                 workspace_id=workspace_id,
-#                 user_request=user_request,
-#                 research_report="",
-#                 developer_report=(
-#                     "The user approved these hunks: "
-#                     + ", ".join(accepted_hunks)
-#                     + ". Run final verification only. Do not edit files."
-#                 ),
-#                 model=model,
+#         if SANDBOX_ENABLED:
+#             final_result = run_stage_with_fallback(
+#                 stage_name="final_verification",
 #                 event_emitter=event_emitter,
-#                 verification_phase="after_change",
-#             ),
-#         )
-
-#         final_test_report = str(final_result["result"])
-
-#         # Do not publish when the tester reports a failure.
-#         failure_markers = (
-#             "verification failed",
-#             "tests failed",
-#             "test suite failed",
-#             "exit code: 1",
-#             "exit code: 2",
-#             "could not run tests",
-#             "unable to run tests",
-#         )
-
-#         report_lower = final_test_report.lower()
-
-#         if any(marker in report_lower for marker in failure_markers):
-#             return {
-#                 "success": False,
-#                 "error": (
-#                     "Final verification did not pass. "
-#                     "No pull request was created. "
-#                     + final_test_report[:3000]
+#                 workspace_id=workspace_id,
+#                 workspace_dir=workspace_dir,
+#                 build_stage=lambda model: build_test_stage(
+#                     workspace=workspace_dir,
+#                     workspace_id=workspace_id,
+#                     user_request=user_request,
+#                     research_report="",
+#                     developer_report=(
+#                         "The user approved these hunks: "
+#                         + ", ".join(accepted_hunks)
+#                         + ". Run final verification only. Do not edit files."
+#                     ),
+#                     model=model,
+#                     event_emitter=event_emitter,
+#                     verification_phase="after_change",
 #                 ),
-#                 "final_test_report": final_test_report,
-#             }
+#             )
+
+#             final_test_report = str(final_result["result"])
+
+#             # Do not publish when the tester reports a failure.
+#             failure_markers = (
+#                 "verification failed",
+#                 "tests failed",
+#                 "test suite failed",
+#                 "exit code: 1",
+#                 "exit code: 2",
+#                 "could not run tests",
+#                 "unable to run tests",
+#             )
+
+#             report_lower = final_test_report.lower()
+
+#             if any(marker in report_lower for marker in failure_markers):
+#                 return {
+#                     "success": False,
+#                     "error": (
+#                         "Final verification did not pass. "
+#                         "No pull request was created. "
+#                         + final_test_report[:3000]
+#                     ),
+#                     "final_test_report": final_test_report,
+#                 }
+
+#         else:
+#             final_test_report = (
+#                 "NOT RUN: command execution is disabled on this server. "
+#                 "These changes have not been tested."
+#             )
 
 #         commit_sha = repository.commit(make_pr_title(user_request))
 
@@ -1398,11 +1405,12 @@
 #         "user_request": user_request,
 #     }
 
-from app.config import GEMINI_MODELS, SANDBOX_ENABLED
+from app.config import GEMINI_MODELS
 from app.core.repository import RepositoryManager
 import os
 import uuid
 from app.core.diff_review import parse_diff
+from app.core.snapshot import safe_snapshot
 
 from app.crew.crew import (
     build_research_stage,
@@ -2061,59 +2069,52 @@ def finalize_approved_changes(
         if repository.get_current_branch() in {"main", "master"}:
             repository.create_branch(f"ase/{workspace_id}-{uuid.uuid4().hex[:8]}")
 
-        if SANDBOX_ENABLED:
-            final_result = run_stage_with_fallback(
-                stage_name="final_verification",
-                event_emitter=event_emitter,
+        final_result = run_stage_with_fallback(
+            stage_name="final_verification",
+            event_emitter=event_emitter,
+            workspace_id=workspace_id,
+            workspace_dir=workspace_dir,
+            build_stage=lambda model: build_test_stage(
+                workspace=workspace_dir,
                 workspace_id=workspace_id,
-                workspace_dir=workspace_dir,
-                build_stage=lambda model: build_test_stage(
-                    workspace=workspace_dir,
-                    workspace_id=workspace_id,
-                    user_request=user_request,
-                    research_report="",
-                    developer_report=(
-                        "The user approved these hunks: "
-                        + ", ".join(accepted_hunks)
-                        + ". Run final verification only. Do not edit files."
-                    ),
-                    model=model,
-                    event_emitter=event_emitter,
-                    verification_phase="after_change",
+                user_request=user_request,
+                research_report="",
+                developer_report=(
+                    "The user approved these hunks: "
+                    + ", ".join(accepted_hunks)
+                    + ". Run final verification only. Do not edit files."
                 ),
-            )
+                model=model,
+                event_emitter=event_emitter,
+                verification_phase="after_change",
+            ),
+        )
 
-            final_test_report = str(final_result["result"])
+        final_test_report = str(final_result["result"])
 
-            # Do not publish when the tester reports a failure.
-            failure_markers = (
-                "verification failed",
-                "tests failed",
-                "test suite failed",
-                "exit code: 1",
-                "exit code: 2",
-                "could not run tests",
-                "unable to run tests",
-            )
+        # Do not publish when the tester reports a failure.
+        failure_markers = (
+            "verification failed",
+            "tests failed",
+            "test suite failed",
+            "exit code: 1",
+            "exit code: 2",
+            "could not run tests",
+            "unable to run tests",
+        )
 
-            report_lower = final_test_report.lower()
+        report_lower = final_test_report.lower()
 
-            if any(marker in report_lower for marker in failure_markers):
-                return {
-                    "success": False,
-                    "error": (
-                        "Final verification did not pass. "
-                        "No pull request was created. "
-                        + final_test_report[:3000]
-                    ),
-                    "final_test_report": final_test_report,
-                }
-
-        else:
-            final_test_report = (
-                "NOT RUN: command execution is disabled on this server. "
-                "These changes have not been tested."
-            )
+        if any(marker in report_lower for marker in failure_markers):
+            return {
+                "success": False,
+                "error": (
+                    "Final verification did not pass. "
+                    "No pull request was created. "
+                    + final_test_report[:3000]
+                ),
+                "final_test_report": final_test_report,
+            }
 
         commit_sha = repository.commit(make_pr_title(user_request))
 
@@ -2566,6 +2567,8 @@ def run_autonomous_task(
             "Developer stage started",
         )
 
+        before_development = safe_snapshot(workspace_dir)
+
         development = run_stage_with_fallback(
             stage_name="development",
             event_emitter=event_emitter,
@@ -2587,6 +2590,38 @@ def run_autonomous_task(
         )
 
         developer_model = development["model"]
+
+        # The model sometimes reports success without writing anything.
+        # If the files are unchanged, ask it once more.
+        if (
+            developer_model != "skipped"
+            and before_development is not None
+            and safe_snapshot(workspace_dir) == before_development
+        ):
+            retry_request = (
+                f"{user_request}\n\n"
+                "Your previous attempt changed no files. You must now call "
+                "the write_file tool to make the changes. Creating new files "
+                "that this request needs is allowed. Do not report success "
+                "unless write_file succeeded."
+            )
+            development = run_stage_with_fallback(
+                stage_name="development",
+                event_emitter=event_emitter,
+                workspace_id=workspace_id,
+                workspace_dir=workspace_dir,
+                build_stage=lambda model: build_development_stage(
+                    workspace=workspace_dir,
+                    workspace_id=workspace_id,
+                    user_request=retry_request,
+                    research_report=research_report,
+                    approved_plan=approved_plan,
+                    model=model,
+                    event_emitter=event_emitter,
+                ),
+            )
+            developer_report = str(development["result"])
+            developer_model = development["model"]
 
         emit(
             event_emitter,
